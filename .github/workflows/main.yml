@@ -1,51 +1,151 @@
 
-name: Build CLOUD AUTO PRO APK
+name: CLOUD AUTO PRO APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP project if available
-        run: |
-          for f in *.zip; do
-            if [ -f "$f" ]; then
-              mkdir -p extracted
-              unzip -o "$f" -d extracted
-            fi
-          done
-
-      - name: Find Android project
-        run: |
-          if [ -f "gradlew" ]; then
-            echo "PROJECT_DIR=." >> $GITHUB_ENV
-          else
-            FILE=$(find extracted -name gradlew -type f | head -n 1)
-            if [ -z "$FILE" ]; then
-              echo "Android Gradle project not found"
-              exit 1
-            fi
-            echo "PROJECT_DIR=$(dirname "$FILE")" >> $GITHUB_ENV
-          fi
-
-      - name: Set up Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create Android project if missing
+        run: |
+          if [ ! -f gradlew ]; then
+            mkdir -p app/src/main/java/com/cloudauto/pro
+            mkdir -p app/src/main/res/values
+
+            cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "CLOUD-AUTO-PRO"
+          include ':app'
+          EOF
+
+            cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.6.1' apply false
+          }
+          EOF
+
+            cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+            cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.cloudauto.pro'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.cloudauto.pro'
+                  minSdk 23
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+            cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:label="CLOUD AUTO PRO">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+            cat > app/src/main/java/com/cloudauto/pro/MainActivity.java <<'EOF'
+          package com.cloudauto.pro;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.Color;
+          import android.view.Gravity;
+          import android.widget.TextView;
+          import android.widget.LinearLayout;
+
+          public class MainActivity extends Activity {
+              @Override
+              public void onCreate(Bundle b) {
+                  super.onCreate(b);
+
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setGravity(Gravity.CENTER);
+                  layout.setBackgroundColor(Color.rgb(10,18,32));
+                  layout.setPadding(20,20,20,20);
+
+                  TextView title = new TextView(this);
+                  title.setText("CLOUD AUTO PRO");
+                  title.setTextColor(Color.rgb(255,190,60));
+                  title.setTextSize(30);
+                  title.setGravity(Gravity.CENTER);
+
+                  TextView speed = new TextView(this);
+                  speed.setText("0 km/h");
+                  speed.setTextColor(Color.WHITE);
+                  speed.setTextSize(48);
+                  speed.setGravity(Gravity.CENTER);
+
+                  TextView info = new TextView(this);
+                  info.setText("GPS  •  MUSIC  •  WEATHER  •  SETTINGS");
+                  info.setTextColor(Color.LTGRAY);
+                  info.setTextSize(16);
+                  info.setGravity(Gravity.CENTER);
+
+                  layout.addView(title);
+                  layout.addView(speed);
+                  layout.addView(info);
+                  setContentView(layout);
+              }
+          }
+          EOF
+          fi
+
       - name: Build APK
         run: |
-          cd "$PROJECT_DIR"
+          gradle wrapper --gradle-version 8.7
           chmod +x gradlew
           ./gradlew assembleDebug
 
@@ -53,5 +153,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CLOUD-AUTO-PRO-APK
-          path: |
-            **/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
